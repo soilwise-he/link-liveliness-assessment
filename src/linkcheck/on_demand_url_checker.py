@@ -127,7 +127,8 @@ class AsyncURLChecker:
             if service_type:
                 # Use existing process_ogc_links function
                 # Pass None for layer name and metadata ID since we're just checking capabilities
-                capabilities = process_ogc_links(url, service_type, None, None)
+                caps = process_ogc_links(url, service_type, [{'record_id': None, 'name': None}])
+                capabilities = caps.get(None) if caps else None
                 return capabilities
             
             return None

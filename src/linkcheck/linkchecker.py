@@ -98,7 +98,7 @@ def site_down_result(link):
     """Failed result for a link that wasn't checked because its site is down."""
     return {
         'url': link['url'],
-        'record_id': link['record_id'],
+        'records': link['records'],
         'status_code': None,
         'is_redirect': None,
         'valid': False,
@@ -188,7 +188,7 @@ class URLChecker:
             for i, link in enumerate(site["links"]):
                 if rp and not rp.can_fetch(USERAGENT, link["url"]):
                     print(f"Blocked by robots.txt: {link['url']}")
-                    results.append({'url': link['url'], 'record_id': link['record_id'], 'robots_blocked': True})
+                    results.append({'url': link['url'], 'records': link['records'], 'robots_blocked': True})
                     continue
                 
                 if site_down:
@@ -215,10 +215,10 @@ class URLChecker:
                 # If still rate-limited after retries log it
                 if result.get('status_code') == 429:
                     print(f"Still rate-limited (429), skipping: {link['url']}")
-                    results.append({'url': link['url'], 'record_id': link['record_id'], 'rate_limited': True})
+                    results.append({'url': link['url'], 'records': link['records'], 'rate_limited': True})
                     continue
 
-                result['record_id'] = link['record_id']
+                result['records'] = link['records']
                 result['http_valid'] = result['valid']  # HTTP result before any override
                 result['gis_capabilities'] = None
                 result['caps_fetched'] = False # Set to True if GetCapabilities was fetched
@@ -226,8 +226,7 @@ class URLChecker:
                 # GetCapabilities: monthly refresh, or second opinion when HEAD/GET failed
                 if link["service_type"] and (link["caps_due"] or not result['valid']):
                     time.sleep(site["crawl_delay"])  # wait before fetching capabilities
-                    caps = process_ogc_links(link["url"], link["service_type"],
-                                            link["name"], link["record_id"])
+                    caps = process_ogc_links(link["url"], link["service_type"],link["records"])
                     result['gis_capabilities'] = caps
                     result['caps_fetched'] = True
                     if caps and not result['valid']:
@@ -527,7 +526,7 @@ def load_sites(conn):
         url = clean_url(url)
         info =build_link_info(url, protocol, name, record_id)
         if info:
-            links[url] = info   # same URL again → later record wins
+            links.setdefault(url, []).append(info)   # keep all rows for this URL
 
     # Capabilities dates from earlier runs (none if the links table doesn't exist yet)
     caps_dates = {}
@@ -545,9 +544,8 @@ def load_sites(conn):
         last_checked = caps_dates.get(url)
         site["links"].append({
             "url": url,
-            "record_id": info['record_id'],
-            "name": info['name'],
-            "service_type": info['service_type'],
+            "records": [{"record_id": i["record_id"], "name": i["name"]} for i in info],
+            "service_type": info[0]["service_type"],
             "caps_due": last_checked is None or last_checked < caps_cutoff,
         })
     return sites
@@ -572,7 +570,7 @@ def save_results_to_db(conn, results):
         elif result.get('rate_limited'):
             log_not_checked(conn, result['url'], 'Rate limited (429), link not marked as broken')
         else:
-            insert_or_update_link(conn, result, result['record_id'])
+            insert_or_update_link(conn, result, result['records'][0]['record_id'])
             
 def main():
     start_time = time.time()
