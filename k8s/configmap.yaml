@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lla-config
+  namespace: soilwise-test
+  labels:
+    app: lla
+data:
+  POSTGRES_HOST: "postgres"        # DB host inside the cluster
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "soilwise"
+  POSTGRES_SCHEMA: "linky"         # schema LLA reads/writes
+  ROOTPATH: "/"                    # path prefix if the API sits behind a proxy

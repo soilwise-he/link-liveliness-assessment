@@ -5,3 +5,9 @@ __pycache__/
 /lib/
 /pyvenv.cfg
 /share/
+
+# real k8s secrets
+k8s/secret.yaml
+
+# docker image tarballs
+*.tar

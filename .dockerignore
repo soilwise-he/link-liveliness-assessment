@@ -1,0 +1,11 @@
+.env
+**/.env
+.git
+.github
+.gitlab-ci.yml
+**/__pycache__
+*.pyc
+venv
+.venv
+k8s
+docs

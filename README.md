@@ -55,6 +55,64 @@ Run the api locally.
 python3 -m uvicorn api:app --reload --host 0.0.0.0 --port 8000
 ```
 
+### Kubernetes
+
+The manifests in [`k8s/`](k8s/) run LLA as two parts that share one image:
+
+| File | What it does |
+|---|---|
+| `namespace.yaml` | Namespace `soilwise-test` |
+| `configmap.yaml` | DB host, port, database, schema and `ROOTPATH` (`lla-config`) |
+| `secret.example.yaml` | Template for the DB user and password (`lla-db-credentials`) |
+| `deployment.yaml` | The API, always running on port 8000 |
+| `service.yaml` | Address for the API inside the cluster: `lla-api-svc:8000` |
+| `cronjob.yaml` | The link checker, every Sunday 02:00 |
+
+The link checker writes its results to the database and the API reads them from there. One DB user is used for both. It needs read access on `metadata.distributions`, and read/write access on the LLA schema (`linky`). The schema must already exist. The tables are created on the first run.
+
+#### 1. Build the image as a tarball
+
+The cluster gets the image from a `.tar` file instead of pulling it from a registry. Use the same image name and tag as in `deployment.yaml` and `cronjob.yaml`, and give each new version a new tag.
+
+```
+docker build -t ghcr.io/soilwise-he/link-liveliness-assessment:<version> .
+docker save ghcr.io/soilwise-he/link-liveliness-assessment:<version> -o lla-<version>.tar
+```
+
+If you build on an ARM machine (e.g. Apple Silicon), add `--platform linux/amd64` to the build command.
+
+#### 2. Import the tarball on the cluster nodes
+
+```
+sudo k3s ctr images import lla-<version>.tar        # k3s
+sudo ctr -n k8s.io images import lla-<version>.tar  # plain containerd
+```
+
+`imagePullPolicy: IfNotPresent` makes the pods use this local image.
+
+#### 3. Apply the manifests
+
+Copy `secret.example.yaml` to `secret.yaml` and fill in the user and password. `secret.yaml` is ignored by git, so don't commit it. Then apply the files in this order:
+
+```
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/secret.yaml
+kubectl apply -f k8s/configmap.yaml
+kubectl apply -f k8s/deployment.yaml
+kubectl apply -f k8s/service.yaml
+kubectl apply -f k8s/cronjob.yaml
+```
+
+#### 4. Check
+
+```
+kubectl get pods,svc,cronjob -n soilwise-test
+kubectl create job --from=cronjob/lla-linkchecker test-run -n soilwise-test   # run the checker now
+kubectl logs job/test-run -n soilwise-test
+```
+
+Kubernetes keeps the last 3 successful and 3 failed checker runs, so their logs can be read after they finish.
+
 ## Usage
 
 The LLA component runs automatically as a **weekly CI/CD pipeline**. It can also be triggered manually or used via its FastAPI endpoints.
