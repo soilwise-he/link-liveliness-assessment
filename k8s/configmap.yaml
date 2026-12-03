@@ -11,3 +11,7 @@ data:
   POSTGRES_DB: "soilwise"
   POSTGRES_SCHEMA: "linky"         # schema LLA reads/writes
   ROOTPATH: "/"                    # path prefix if the API sits behind a proxy
+  # Link checker options
+  LL_LIMIT: ""                     # max rows read from metadata.distributions, empty = all (e.g. "20" for a test)
+  STOREINDB: "true"                # save results to the database
+  FULL_REFRESH: "false"            # "true" empties links and validation_history before the run, use once then set back

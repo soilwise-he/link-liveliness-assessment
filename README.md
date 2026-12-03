@@ -43,6 +43,8 @@ Then set up your `.env` file and ensure PostgreSQL is running and accessible.
 | `POSTGRES_SCHEMA` | `public` | Schema for the LLA tables |
 | `STOREINDB` | `true` | Save results to the database |
 | `FULL_REFRESH` | `false` | `true` empties `links` and `validation_history` before the run. Use for a single run, then set back to `false` |
+| `LL_LIMIT` | — (all) | Max rows the link checker reads from `metadata.distributions`, e.g. `20` for a quick test |
+| `ROOTPATH` | `/` | URL prefix the API is published under, e.g. `/lla` if the proxy serves it at `https://example.org/lla` |
 
 Data is kept between runs, so each run builds on the previous one. Existing databases created by an older version need:
 ```sql
@@ -62,7 +64,7 @@ The manifests in [`k8s/`](k8s/) run LLA as two parts that share one image:
 | File | What it does |
 |---|---|
 | `namespace.yaml` | Namespace `soilwise-test` |
-| `configmap.yaml` | DB host, port, database, schema and `ROOTPATH` (`lla-config`) |
+| `configmap.yaml` | All settings except the DB user and password, see [Configuration](#configuration-env) (`lla-config`) |
 | `secret.example.yaml` | Template for the DB user and password (`lla-db-credentials`) |
 | `deployment.yaml` | The API, always running on port 8000 |
 | `service.yaml` | Address for the API inside the cluster: `lla-api-svc:8000` |
