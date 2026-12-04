@@ -116,15 +116,27 @@ kubectl logs -f job/lla-first-run -n soilwise-test
 
 This runs the same image, command and settings as the CronJob, one time. The weekly schedule is not affected.
 
-#### 5. Check
+To run the checker by hand again later, use a new job name, or delete the old job first (`kubectl delete job lla-first-run -n soilwise-test`). Kubernetes keeps the last 3 successful and 3 failed checker runs, so their logs can be read after they finish.
+
+#### 5. Verify the installation
 
 ```
 kubectl get pods,svc,cronjob -n soilwise-test
+kubectl port-forward svc/lla-api-svc 8000:8000 -n soilwise-test
 ```
 
-To run the checker by hand again later, use a new job name, or delete the old job first (`kubectl delete job lla-first-run -n soilwise-test`).
+Expected: the `lla-api` pod is `Running`, and the `lla-first-run` pod is `Completed`.
 
-Kubernetes keeps the last 3 successful and 3 failed checker runs, so their logs can be read after they finish.
+With the port-forward open:
+
+| URL | Expected output |
+|---|---|
+| http://localhost:8000/docs | HTTP 200, the Swagger page listing the endpoints in [Usage](#usage) |
+| http://localhost:8000/Links_per_site?limit=5 | After the first run: a JSON list like `[{"host": "example.org", "total_links": 120, "deprecated_links": 0}, ...]`. Before it: `[]` |
+
+#### Contact
+
+<name>, <email>
 
 ## Usage
 
