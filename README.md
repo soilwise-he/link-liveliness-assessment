@@ -136,7 +136,7 @@ With the port-forward open:
 
 #### Contact
 
-<name>, <email>
+Vassilis, Paul
 
 ## Usage
 
