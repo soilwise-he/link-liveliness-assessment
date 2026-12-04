@@ -8,8 +8,8 @@ metadata:
 spec:
   schedule: "0 2 * * 0"            # every Sunday 02:00
   concurrencyPolicy: Forbid        # never run two checks at once
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
+  successfulJobsHistoryLimit: 3    # keep the last 3 successful runs, older ones are deleted
+  failedJobsHistoryLimit: 3        # keep the last 3 failed runs, older ones are deleted
   jobTemplate:
     spec:
       backoffLimit: 1

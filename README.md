@@ -105,13 +105,24 @@ kubectl apply -f k8s/service.yaml
 kubectl apply -f k8s/cronjob.yaml
 ```
 
-#### 4. Check
+#### 4. Run the link checker once (first deployment only)
+
+Applying the manifests starts the API right away, but the CronJob's first run is only the next Sunday at 02:00. Until then the link tables are empty. On the very first deployment, run the checker once by hand:
+
+```
+kubectl create job --from=cronjob/lla-linkchecker lla-first-run -n soilwise-test
+kubectl logs -f job/lla-first-run -n soilwise-test
+```
+
+This runs the same image, command and settings as the CronJob, one time. The weekly schedule is not affected.
+
+#### 5. Check
 
 ```
 kubectl get pods,svc,cronjob -n soilwise-test
-kubectl create job --from=cronjob/lla-linkchecker test-run -n soilwise-test   # run the checker now
-kubectl logs job/test-run -n soilwise-test
 ```
+
+To run the checker by hand again later, use a new job name, or delete the old job first (`kubectl delete job lla-first-run -n soilwise-test`).
 
 Kubernetes keeps the last 3 successful and 3 failed checker runs, so their logs can be read after they finish.
 

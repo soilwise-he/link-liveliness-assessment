@@ -17,8 +17,7 @@ spec:
       labels:
         app: lla-api # the label must match the selector above
     spec:
-      # No imagePullSecrets: the image is imported on the nodes from a tarball,
-      # see README.md > Kubernetes > "Build the image as a tarball".
+      # No imagePullSecrets: the image is imported on the nodes from a tarball see README.md 
       containers:
         - name: lla-api
           image: ghcr.io/soilwise-he/link-liveliness-assessment:v1.2.0
