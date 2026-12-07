@@ -2,9 +2,89 @@ from owslib.wms import WebMapService
 from owslib.wmts import WebMapTileService
 from owslib.wfs import WebFeatureService
 from owslib.wcs import WebCoverageService
+from urllib.parse import urlparse, parse_qs
 from owslib.ogcapi.features import Features
 
-def process_ogc_links(url, ltype, lname, md_id):
+try:
+    from .version import USERAGENT   # imported as part of the linkcheck package (api.py)
+except ImportError:
+    from version import USERAGENT    # imported directly when linkchecker.py runs as a script
+
+HEADERS = {'User-Agent': USERAGENT}
+
+def detect_service_type(url, protocol=None):
+    if not url:
+        return None
+
+    url_lower = url.lower()
+
+    # Check for OGC API patterns in URL
+    is_ogcapi_url = any(pattern in url_lower for pattern in ['/ogc/features', '/ogcapi', '/api/features'])
+
+    # First check protocol if provided otherwise check URL
+    if protocol:
+        protocol_lower = protocol.lower()
+
+        # Direct OGC API protocol
+        if 'ogc api' in protocol_lower:
+            return 'ogcapi'
+
+        # Protocol specifies WFS but URL suggests OGC API
+        elif 'wfs' in protocol_lower and is_ogcapi_url:
+            print(f"URL suggests OGCAPI but protocol says WFS, using 'ogcapi' instead for: {url}")
+            return 'ogcapi'
+
+        # Standard OGC service types
+        elif 'wms' in protocol_lower:
+            return 'wms'
+        elif 'wmts' in protocol_lower:
+            return 'wmts'
+        elif 'wfs' in protocol_lower:
+            return 'wfs'
+        elif 'wcs' in protocol_lower:
+            return 'wcs'
+        elif 'ows' in protocol_lower:
+            return 'wms'  # Default OWS to WMS
+
+    if is_ogcapi_url:
+        return 'ogcapi'
+
+    # Check for service parameter in query string
+    parsed_url = urlparse(url)
+    query_params = parse_qs(parsed_url.query)
+    if 'service' in query_params:
+        service = query_params['service'][0].lower()
+        if service in ['wms', 'wmts', 'wfs', 'wcs']:
+            return service
+
+    # Check URL path for service indicators
+    if '/wms' in url_lower:
+        return 'wms'
+    elif '/wmts' in url_lower:
+        return 'wmts'
+    elif '/wfs' in url_lower:
+        return 'wfs'
+    elif '/wcs' in url_lower:
+        return 'wcs'
+
+    # No clear indication found
+    return None
+
+def clean_bbox(bbox):
+    try:
+        b = list(bbox)
+        if len(b) == 6:              # 3D box from OGC API: minx, miny, minz, maxx, maxy, maxz
+            b = [b[0], b[1], b[3], b[4]]
+        if len(b) != 4:
+            return None
+        w, s, e, n = (round(float(v), 6) for v in b)
+    except (TypeError, ValueError):
+        return None
+    if not (-180 <= w <= e <= 180 and -90 <= s <= n <= 90):
+        return None
+    return [w, s, e, n]
+
+def process_ogc_links(url, ltype, lname, md_id, raise_errors=False):
     def extract_metadata_urls(urls):
         """Helper to extract metadata URLs"""
         if not urls:
@@ -23,9 +103,11 @@ def process_ogc_links(url, ltype, lname, md_id):
         case 'wms':
             layer = None
             try:
-                wms = WebMapService(url, version='1.3.0')
+                wms = WebMapService(url, version='1.3.0', headers=HEADERS)
                 if lname is not None and lname in list(wms.contents):
                     layer = wms.contents[lname]
+                elif len(wms.contents) == 1:
+                    layer = list(wms.contents.values())[0]
                 else:
                     # Search by metadata URL
                     for l in wms.contents.values():
@@ -76,13 +158,15 @@ def process_ogc_links(url, ltype, lname, md_id):
                     'metadata_urls': extract_metadata_urls(layer.metadataUrls) if hasattr(layer, 'metadataUrls') else []
                 }
             except Exception as e:
+                if raise_errors:
+                    raise
                 print(f"Error getting WMS capabilities at {url}: {e}")
                 return None
 
         case 'wmts':
             try:
                 layer = None
-                wmts = WebMapTileService(url)
+                wmts = WebMapTileService(url, headers=HEADERS)
                 if lname in list(wmts.contents):
                     layer = wmts.contents[lname]
                 elif len(wmts.contents) == 1:
@@ -107,12 +191,14 @@ def process_ogc_links(url, ltype, lname, md_id):
                     'metadata_urls': extract_metadata_urls(layer.metadataUrls) if hasattr(layer, 'metadataUrls') else []
                 }
             except Exception as e:
+                if raise_errors:
+                    raise
                 print(f"Error getting WMTS capabilities at {url}: {e}")
                 return None
 
         case 'wfs':
             try:
-                wfs = WebFeatureService(url=url, version='2.0.0')
+                wfs = WebFeatureService(url=url, version='2.0.0', headers=HEADERS)
                 feature = None
 
                 if lname in list(wfs.contents):
@@ -149,12 +235,14 @@ def process_ogc_links(url, ltype, lname, md_id):
                     'metadata_urls': extract_metadata_urls(feature.metadataUrls) if (feature and hasattr(feature, 'metadataUrls')) else []
                 }
             except Exception as e:
+                if raise_errors:
+                    raise
                 print(f"Error getting WFS capabilities at {url}: {e}")
                 return None
 
         case 'wcs':
             try:
-                wcs = WebCoverageService(url, version='2.0.1')
+                wcs = WebCoverageService(url, version='2.0.1', headers=HEADERS)
                 coverage = None
 
                 if lname in list(wcs.contents):
@@ -190,8 +278,11 @@ def process_ogc_links(url, ltype, lname, md_id):
                     'metadata_urls': extract_metadata_urls(coverage.metadataUrls) if (coverage and hasattr(coverage, 'metadataUrls')) else []
                 }
             except Exception as e:
+                if raise_errors:
+                    raise
                 print(f"Error getting WCS capabilities at {url}: {e}")
                 return None
+
         case 'ogcapi':
             try:
                 lname2 = None
@@ -200,7 +291,7 @@ def process_ogc_links(url, ltype, lname, md_id):
                     url = url.split('collections/')[0]
                 if lname2 not in [None,'']:
                     lname = lname2
-                oaf = Features(url)
+                oaf = Features(url, headers=HEADERS)
                 lyrs = oaf.collections()['collections']
                 ls_lyrs = [l['id'] for l in lyrs]
                 collection = None
@@ -223,5 +314,8 @@ def process_ogc_links(url, ltype, lname, md_id):
                     'crs': collection.get('crs') if collection else None
                 }
             except Exception as e:
+                if raise_errors:
+                    raise
                 print(f"Error getting OGC API collection at {url}: {e}")
                 return None
+

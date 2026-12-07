@@ -3,12 +3,12 @@ import aiohttp
 import ipaddress, socket
 from datetime import datetime
 from typing import Dict, Any, Optional
-from urllib.parse import urlparse, parse_qs
-from .ogc_services import process_ogc_links
+from urllib.parse import urlparse
+from .ogc_services import process_ogc_links, detect_service_type
+from .version import USERAGENT
 
 # Configuration constants
 TIMEOUT = 5
-USERAGENT = 'Soilwise Link Liveliness assessment v0.1.0'
 
 def is_public(url):
     try:
@@ -122,7 +122,7 @@ class AsyncURLChecker:
         """
         try:
             # Detect service type from URL
-            service_type = self._detect_service_type(url)
+            service_type = detect_service_type(url)
             
             if service_type:
                 # Use existing process_ogc_links function
@@ -136,47 +136,6 @@ class AsyncURLChecker:
             # If OGC capabilities check fails, don't fail the entire URL check
             print(f"OGC capabilities check failed for {url}: {e}")
             return None
-
-    def _detect_service_type(self, url: str) -> Optional[str]:
-        """Detect OGC service type from URL"""
-        if not url:
-            return None
-        
-        url_lower = url.lower()
-        
-        # Check for OGC API patterns in URL
-        is_ogcapi_url = any(pattern in url_lower for pattern in [
-            '/ogc/features', '/ogcapi', '/api/features'
-        ])
-        
-        if is_ogcapi_url:
-            return 'ogcapi'
-        
-        # Check for service parameter in query string
-        parsed_url = urlparse(url)
-        query_params = parse_qs(parsed_url.query)
-        if 'service' in query_params:
-            service = query_params['service'][0].lower()
-            if service in ['wms', 'wmts', 'wfs', 'wcs']:
-                return service
-        
-        # Check URL path for service indicators
-        if '/wms' in url_lower:
-            print(f"Detected WMS service in URL: {url}")
-            return 'wms'
-        elif '/wmts' in url_lower:
-            print(f"Detected WMTS service in URL: {url}")
-            return 'wmts'
-        elif '/wfs' in url_lower:
-            print(f"Detected WFS service in URL: {url}")
-            return 'wfs'
-        elif '/wcs' in url_lower:
-            print(f"Detected WCS service in URL: {url}")
-            return 'wcs'
-        
-        # No clear indication found
-        return None
-
 
 def diagnose_link_status(result: Dict[str, Any]) -> str:
     """Provide detailed diagnosis of link issues"""

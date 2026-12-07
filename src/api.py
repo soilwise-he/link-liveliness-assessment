@@ -4,15 +4,22 @@ from databases import Database
 from typing import List, Optional
 from pydantic import BaseModel
 from datetime import datetime
+import requests
 import asyncpg
 import logging
 import os
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote
 from typing import Dict, Any, Union
+from linkcheck.ogc_services import process_ogc_links, detect_service_type, clean_bbox
 from linkcheck.on_demand_url_checker import AsyncURLChecker, diagnose_link_status
+from linkcheck.version import MODULE_VERSION
+from fastapi.responses import JSONResponse
+from concurrent.futures import ThreadPoolExecutor
+from fastapi.exceptions import RequestValidationError
 
 # Load environment variables from .env file
 load_dotenv()
+
 
 # Database connection setup
 # user and password are percent-encoded so characters like '#', '?', '@' or ':' don't break URL parsing
@@ -36,8 +43,26 @@ app = FastAPI(
     summary="Evaluate the status of URLs from OGC data catalogues",
     root_path=rootpath
 )
+
+@app.exception_handler(RequestValidationError)
+async def bad_request(request, exc):
+    return JSONResponse(status_code=400, content={"error": str(exc.errors())})
+
 logger = logging.getLogger(__name__)
 
+# Define models for orchestrator usage
+class ExtractLink(BaseModel):
+    url: str
+    format: Optional[str] = None # OGC service type (WMS, WFS, WMTS, WCS, OGC API)
+    name: Optional[str] = None
+    
+class ExtractRecord(BaseModel):
+    record_id: str
+    links: List[ExtractLink]
+    
+class ExtractRequest(BaseModel):
+    records: List[ExtractRecord]
+    
 # Define response models
 class LinkResponse(BaseModel):
     id_link: int
@@ -103,6 +128,56 @@ async def fetch_data(query: str, values: dict = {}):
     except Exception as e:
         logging.error(f"Database query failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Database query failed")
+    
+@app.get('/health')
+async def health_check():
+    return {"status": "ok"}
+
+@app.get('/version')
+async def version():
+    return {"module_version": MODULE_VERSION}
+
+def process_links(record_id, link):
+    try:
+        ltype = detect_service_type(link.url, link.format)
+        caps = process_ogc_links(link.url, ltype, link.name, record_id, raise_errors=True) if ltype else None
+        bbox = clean_bbox(caps['bbox_wgs84']) if caps and caps.get('bbox_wgs84') else None
+    except requests.exceptions.RequestException as e:
+        code = getattr(e.response, 'status_code', None)
+        status = 'no_extent' if code and code < 500 else 'unreachable'
+        return {
+            'url': link.url,
+            'status': status,
+            'extents': [],
+            'message': str(e),
+        }
+    except Exception as e:
+        return {
+            'url': link.url,
+            'status': 'no_extent',
+            'extents': [],
+            'message': str(e),
+        }
+    if bbox:
+        return {
+            'url': link.url,
+            'status': 'extracted',
+            'extents':[{'bbox': list(bbox)}],
+        }
+    return {
+        'url': link.url,
+        'status': 'no_extent',
+        'extents': [],
+        'message': 'No bbox found'
+    }
+        
+@app.post('/v1/extract')
+def extract_ogc_links(request: ExtractRequest):
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        jobs = [(r.record_id, [pool.submit(process_links, r.record_id, l) for l in r.links])
+            for r in request.records]
+        results = [{'record_id': rid, 'links': [f.result() for f in fs]} for rid, fs in jobs]
+    return {'module_version': MODULE_VERSION, 'results': results}
 
 # Endpoint to check a single URL on-demand
 @app.post('/check-url', response_model=LinkCheckResponse)

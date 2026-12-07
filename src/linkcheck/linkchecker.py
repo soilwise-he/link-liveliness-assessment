@@ -2,11 +2,12 @@ import traceback
 
 from dotenv import load_dotenv
 from datetime import datetime, timedelta
-from urllib.parse import urlparse, parse_qs, unquote
+from urllib.parse import urlparse, unquote
 from urllib.robotparser import RobotFileParser
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from ogc_services import process_ogc_links
+from ogc_services import process_ogc_links, detect_service_type
+from version import USERAGENT  # Sent with every request
 import psycopg2
 import requests
 import time
@@ -16,8 +17,6 @@ import os
 
 # Configuration constants
 
-# ─── Agent ──────────────────────────────────────────────
-USERAGENT = 'Soilwise Link Liveliness assessment v0.1.0'  # Sent with every request
 
 # ─── Timeouts ────────────────
 TIMEOUT = 30          # Normal links: max wait for the reply
@@ -413,64 +412,6 @@ def log_not_checked(conn, url, message):
     except Exception as e:
         conn.rollback()
         print(f"Error logging {url}: {e}")
-
-def detect_service_type(url, protocol=None):
-    if not url:
-        return None
-
-    url_lower = url.lower()
-
-    # Check for OGC API patterns in URL
-    is_ogcapi_url = any(pattern in url_lower for pattern in ['/ogc/features', '/ogcapi', '/api/features'])
-
-    # First check protocol if provided otherwise check URL
-    if protocol:
-        protocol_lower = protocol.lower()
-
-        # Direct OGC API protocol
-        if 'ogc api' in protocol_lower:
-            return 'ogcapi'
-
-        # Protocol specifies WFS but URL suggests OGC API
-        elif 'wfs' in protocol_lower and is_ogcapi_url:
-            print(f"URL suggests OGCAPI but protocol says WFS, using 'ogcapi' instead for: {url}")
-            return 'ogcapi'
-
-        # Standard OGC service types
-        elif 'wms' in protocol_lower:
-            return 'wms'
-        elif 'wmts' in protocol_lower:
-            return 'wmts'
-        elif 'wfs' in protocol_lower:
-            return 'wfs'
-        elif 'wcs' in protocol_lower:
-            return 'wcs'
-        elif 'ows' in protocol_lower:
-            return 'wms'  # Default OWS to WMS
-
-    if is_ogcapi_url:
-        return 'ogcapi'
-
-    # Check for service parameter in query string
-    parsed_url = urlparse(url)
-    query_params = parse_qs(parsed_url.query)
-    if 'service' in query_params:
-        service = query_params['service'][0].lower()
-        if service in ['wms', 'wmts', 'wfs', 'wcs']:
-            return service
-
-    # Check URL path for service indicators
-    if '/wms' in url_lower:
-        return 'wms'
-    elif '/wmts' in url_lower:
-        return 'wmts'
-    elif '/wfs' in url_lower:
-        return 'wfs'
-    elif '/wcs' in url_lower:
-        return 'wcs'
-
-    # No clear indication found
-    return None
 
 def build_link_info(url, protocol, name, record):
     """Info dict for one http(s) link incl. its service type; None for other links."""

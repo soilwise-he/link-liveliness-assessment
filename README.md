@@ -13,6 +13,7 @@ The SoilWise-he project aims to develop an open access knowledge and data metada
 - **OWS service support** — Detects OGC web services (WMS, WMTS, WFS, WCS, OGC API) and fetches their GetCapabilities every 30 days, or when a plain HEAD/GET fails, so working services are not reported as broken
 - **On-demand validation** — Supports ad-hoc link checks that return instant results without writing to the database
 - **Availability history** — Builds a status history for each URL when run periodically
+- **Spatial extent extraction** — Serves the SoilWise orchestrator as the deterministic extent module: reads the bounding box of each OGC link from its capabilities (`POST /v1/extract`)
 
 ## Installation
 
@@ -99,6 +100,42 @@ curl http://<host>:<port>:/Deprecated_URLs
 ```
 
 The response includes status code, content metadata, redirect information, and diagnostic messages.
+
+### Orchestrator endpoints (spatial extent)
+
+These follow the *SoilWise Spatial Extent — Integration Spec v1.1*. They don't use the database.
+
+**Extract bounding boxes** for a batch of records (max 50 per request):
+```bash
+curl -X POST http://<host>:<port>/v1/extract \
+  -H "Content-Type: application/json" \
+  -d '{"records": [{"record_id": "abc-123", "links": [
+        {"url": "https://example.org/wms?service=WMS", "format": "OGC:WMS", "name": "soil_ph"}]}]}'
+```
+```json
+{"module_version": "1.2.0",
+ "results": [{"record_id": "abc-123", "links": [
+   {"url": "https://example.org/wms?service=WMS", "status": "extracted",
+    "extents": [{"bbox": [3.1, 50.6, 5.9, 51.5]}]}]}]}
+```
+`bbox` is `[west, south, east, north]` in EPSG:4326, longitude first, at most 6 decimals. `format` and `name` are optional hints. Each link gets one status:
+
+| Status | When | Retried by orchestrator |
+|---|---|---|
+| `extracted` | A valid bbox was read from the service | — |
+| `no_extent` | Not an OGC service, HTTP 4xx, invalid response, or no bbox for the layer | No |
+| `unreachable` | Timeout, connection failure, or HTTP 5xx | Yes |
+
+Non-`extracted` links include a `message` with the reason. Links are checked in parallel (10 at a time). A malformed request returns `400 {"error": "..."}`.
+
+**Health and version:**
+```bash
+curl http://<host>:<port>/health    # {"status": "ok"}
+curl http://<host>:<port>/version   # {"module_version": "1.2.0"}
+```
+
+The version is set in `src/linkcheck/version.py` (also used in the User-Agent). Bump it on every release and tag Git with the same number.
+
 ### API fields
 
 | Field | Description |
