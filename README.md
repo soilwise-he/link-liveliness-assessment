@@ -19,9 +19,14 @@ The SoilWise-he project aims to develop an open access knowledge and data metada
 
 ### Using Docker (recommended)
 
-Run the api (set db connection details in environment)
+Run the api. A database is optional: if it can't be reached the api still runs; `/v1/extract`, `/check-url`, `/health` and `/version` work and the report endpoints return 503 (the database is only connected at startup)
 ```
 docker run -p 8000:8000 ghcr.io/soilwise-he/link-liveliness-assessment
+```
+
+Run the api with a database for the report endpoints (set the db connection details in environment)
+```
+docker run -p 8000:8000 -e POSTGRES_HOST=<db-host> -e POSTGRES_PASSWORD=<password> ghcr.io/soilwise-he/link-liveliness-assessment
 ```
 
 Run the task (set db connection details in environment)
@@ -40,7 +45,7 @@ Then set up your `.env` file and ensure PostgreSQL is running and accessible.
 
 | Variable | Default | Description |
 |---|---|---|
-| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | — | Database connection (required) |
+| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `host.docker.internal` (host), `5432`, `postgres`, `postgres`, — | Database connection. Required for the crawler and the report endpoints. The API starts without a reachable database: `/v1/extract` and `/check-url` work, report endpoints return 503. Set `POSTGRES_HOST` to empty to disable the report endpoints completely |
 | `POSTGRES_SCHEMA` | `public` | Schema for the LLA tables |
 | `STOREINDB` | `true` | Save results to the database |
 | `FULL_REFRESH` | `false` | `true` empties `links` and `validation_history` before the run. Use for a single run, then set back to `false` |

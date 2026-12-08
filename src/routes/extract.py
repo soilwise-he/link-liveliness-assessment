@@ -1,0 +1,65 @@
+from typing import List, Optional
+from concurrent.futures import ThreadPoolExecutor
+from fastapi import APIRouter
+from pydantic import BaseModel
+import requests
+from linkcheck.ogc_services import process_ogc_links, detect_service_type, clean_bbox
+from linkcheck.version import MODULE_VERSION
+
+# Endpoints used by the orchestrator. Stateless: no database required.
+router = APIRouter(tags=["orchestrator"])
+
+# Define models for orchestrator usage
+class ExtractLink(BaseModel):
+    url: str
+    format: Optional[str] = None # OGC service type (WMS, WFS, WMTS, WCS, OGC API)
+    name: Optional[str] = None
+    
+class ExtractRecord(BaseModel):
+    record_id: str
+    links: List[ExtractLink]
+    
+class ExtractRequest(BaseModel):
+    records: List[ExtractRecord]
+
+def process_links(record_id, link):
+    try:
+        ltype = detect_service_type(link.url, link.format)
+        caps = process_ogc_links(link.url, ltype, link.name, record_id, raise_errors=True) if ltype else None
+        bbox = clean_bbox(caps['bbox_wgs84']) if caps and caps.get('bbox_wgs84') else None
+    except requests.exceptions.RequestException as e:
+        code = getattr(e.response, 'status_code', None)
+        status = 'no_extent' if code and code < 500 else 'unreachable'
+        return {
+            'url': link.url,
+            'status': status,
+            'extents': [],
+            'message': str(e),
+        }
+    except Exception as e:
+        return {
+            'url': link.url,
+            'status': 'no_extent',
+            'extents': [],
+            'message': str(e),
+        }
+    if bbox:
+        return {
+            'url': link.url,
+            'status': 'extracted',
+            'extents':[{'bbox': list(bbox)}],
+        }
+    return {
+        'url': link.url,
+        'status': 'no_extent',
+        'extents': [],
+        'message': 'No bbox found'
+    }
+        
+@router.post('/v1/extract')
+def extract_ogc_links(request: ExtractRequest):
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        jobs = [(r.record_id, [pool.submit(process_links, r.record_id, l) for l in r.links])
+            for r in request.records]
+        results = [{'record_id': rid, 'links': [f.result() for f in fs]} for rid, fs in jobs]
+    return {'module_version': MODULE_VERSION, 'results': results}

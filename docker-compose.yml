@@ -4,6 +4,14 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: linkchecker
+    ports:
+      - "8000:8000"
+    # DB credentials from your local .env (read at run time, not baked into the image)
+    env_file: .env
+    environment:
+      # .env says localhost, which inside a container is the container itself;
+      # host.docker.internal is your machine
+      POSTGRES_HOST: host.docker.internal
     # command: python linkchecker.py
   # api:
   #   build:
