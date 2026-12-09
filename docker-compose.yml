@@ -4,6 +4,8 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: linkchecker
+    ports:
+      - "8000:8000"
     # command: python linkchecker.py
   # api:
   #   build:
