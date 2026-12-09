@@ -136,6 +136,8 @@ Non-`extracted` links include a `message` with the reason. Links are checked in 
 **How it works:**
 - `/v1/extract` does not use the crawler (`linkchecker.py`). There is no robots.txt check, no HEAD/GET liveness check, no crawl delay and no database access.
 - Each OGC link is fetched once with owslib (GetCapabilities), and the bbox is read from the response. Links that are not OGC services are not fetched.
+- Everything happens on the fly, per request: nothing is stored, and the capabilities the crawler saved in the database are not reused. The API runs without a database.
+- The crawler and `/v1/extract` share the same OGC code (`ogc_services.py`). Extract calls it with `raise_errors=True` to learn why a fetch failed (timeout, 404...) and choose the status.
 - owslib's default timeout of 30 s applies to each call. OGC API makes 2 calls (landing page + collections).
 
 **Worst-case time** for a full batch of 50 records with 1 link each, where every service hangs until it times out:
