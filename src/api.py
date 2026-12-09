@@ -142,6 +142,15 @@ def process_links(record_id, link):
         ltype = detect_service_type(link.url, link.format)
         caps = process_ogc_links(link.url, ltype, link.name, record_id, raise_errors=True) if ltype else None
         bbox = clean_bbox(caps['bbox_wgs84']) if caps and caps.get('bbox_wgs84') else None
+    except (requests.exceptions.MissingSchema,
+        requests.exceptions.InvalidURL,
+        requests.exceptions.InvalidSchema) as e:
+        return {
+            'url': link.url,
+            'status': 'no_extent',
+            'extents': [],
+            'message': str(e),
+        }
     except requests.exceptions.RequestException as e:
         code = getattr(e.response, 'status_code', None)
         status = 'no_extent' if code and code < 500 else 'unreachable'

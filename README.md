@@ -123,10 +123,21 @@ curl -X POST http://<host>:<port>/v1/extract \
 | Status | When | Retried by orchestrator |
 |---|---|---|
 | `extracted` | A valid bbox was read from the service | — |
-| `no_extent` | Not an OGC service, HTTP 4xx, invalid response, or no bbox for the layer | No |
+| `no_extent` | Not an OGC service, malformed URL, HTTP 4xx, invalid response, or no bbox for the layer | No |
 | `unreachable` | Timeout, connection failure, or HTTP 5xx | Yes |
 
 Non-`extracted` links include a `message` with the reason. Links are checked in parallel (10 at a time). A malformed request returns `400 {"error": "..."}`.
+
+**How it works:**
+- `/v1/extract` does not use the crawler (`linkchecker.py`). There is no robots.txt check, no HEAD/GET liveness check, no crawl delay and no database access.
+- Each OGC link is fetched once with owslib (GetCapabilities), and the bbox is read from the response. Links that are not OGC services are not fetched.
+- owslib's default timeout of 30 s applies to each call. OGC API makes 2 calls (landing page + collections).
+
+**Worst-case time** for a full batch of 50 records with 1 link each, where every service hangs until it times out:
+
+`links × timeout / threads` = 50 × 30 s / 10 = **150 s**. If they are all OGC API links (60 s each), it is **300 s**.
+
+This is within the spec limits (60 s per link, 15 minutes per request). The 30 s is not a hard cap: it limits the connection and each pause in the response, so a very slow server can take longer.
 
 **Health and version:**
 ```bash
